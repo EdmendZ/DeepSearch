@@ -1,0 +1,381 @@
+
+
+深度搜索项目实战
+
+1. 项目介绍
+   一个主智能体
+       负责子的调度
+       提供了三个工具 [生成md / 生成pdf / 读取上传的文件 ] [粘贴]
+   三个子智能体
+       联网搜索: 公开网络信息查询
+          工具1: tavily封装了一个网络搜索的工具
+       数据库检索: 公司内部的数据信息检索
+          工具1: 查询数据库表信息(有那些表)
+          工具2: 查询表名对应的数据和字段结构(字段和数据结构)
+          工具3: 执行自定义sql[大模型]语句(插叙)
+       rag项目文档检索: 公司内部文档检索
+          工具1: 罗列有哪些助手和信息
+          工具2: 向指定的助手提问
+2. 项目重点
+    多智能体的搭建 /  ragflow第三方对接的流程
+
+3. 项目搭建
+   步骤1: 创建项目 deep_search_0415  确保 python解释器版本 3.13 +  [deepagents框架的需求]
+   步骤2: 导入依赖 pip install -r requirements.txt
+   步骤3: 准备项目结构
+        项目根地址
+            agent
+               subagents 子agent
+               main_agent.py  主agent
+               模型加载.py
+            api -> 前端交互 [不是本次的重点,理解他的流程]
+               context.py  -> 数据存储,发送到哪个前端
+               monitor.py  -> 数据推送到前端
+               server.py   -> 前端交互的接口
+            prompts
+               prompt.yaml  -> 配置文件 主智能体 system_prompt / 子智能体 name description system_prompt
+            tools
+               mysql_tools  3
+               rag_flow_tools 2
+               md_tools 1
+               pdf_tools 1
+            utils
+               常用的工具类
+            output
+               agent生成的文件 例如: 查询结果给我生成md
+            updated
+               前端上传的文件 给模型提供上下文
+            .env 配置信息
+
+4. 运行前端代码
+   步骤1: 装前端运行环境(服务器软件) node.js
+          资料/node.js 双击 -> 咔咔咔 一直下一步即可!   node -v
+          注意: 系统环境变量问题
+   步骤2: 运行前端项目
+         1. 进入项目的根地址  ls -> package.json
+         2. 使用node提供的命令运行前端项目
+             n(node)p(package)m(manager) [node包管理工具] run [xxx]
+             npm run package.json / scripts / key -> vite  -> dev demo run
+             npm run dev
+         前端 -> xx.vue -> vite -> 浏览器 -> html
+         3. 终端千万别关
+             localhost:5173
+
+5. 导入基础类
+   api包下的类: context.py  server.py  monitor.py  [项目运行解释]
+   .env的配置信息:
+        #RAGFLOW_API_URL=http://121.4.54.247
+        #RAGFLOW_API_KEY=ragflow-g3YmVhYzEyNGNlNDExZjBhMWEwNzZjYT
+        RAGFLOW_API_URL=http://129.211.218.165
+        # 你的 RAGFlow 服务地址
+        RAGFLOW_API_KEY=ragflow-gyMTY2NzM2MTA1ZDExZjE4OWZkNWUwNj
+        # 你的 API 密钥
+        # LLM配置
+        OPENAI_BASE_URL=https://dashscope.aliyuncs.com/compatible-mode/v1
+        OPENAI_API_KEY=sk-ws-H.EMRXRDP.rk7y.MEQCIHXc5Qw0JlE3gcQwc0GjjW4fpXeyCieJkMwsOkY2QxvTAiBjrS8BGoPZ5dBcOzG6c4EkqBK-Ppyn-LPepst-uAYt1w
+        LLM_QWEN2.5=qwen2.5-14b-instruct
+        LLM_QWEN3=qwen3-32b
+        LLM_QWEN_MAX=qwen3.7-plus
+
+        #tavily-api-key
+        TAVILY_API_KEY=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
+
+        # 数据库相关配置 -> 自己数据库的配置信息
+        MYSQL_USER=root
+        MYSQL_PASSWORD=root
+        MYSQL_DATABASE=pharma_db
+        MYSQL_HOST=localhost
+        MYSQL_PORT=3306
+   utils 两个工具类
+   agent模型加载脚本:   llm.py
+       from langchain.chat_models import init_chat_model
+        import os
+        from dotenv import load_dotenv
+
+        load_dotenv(override=True)
+
+        model = init_chat_model(
+            model= os.getenv("LLM_QWEN_MAX"),
+            model_provider="openai"
+        )
+   外部的配置文件 yaml配置文件加载进来:
+     技术点: yaml配置文件的好处,不同 ... 可以使用缩进省略写法!!!!!
+     语法:
+         第一层的key必须死死的顶到头!!  key:
+         redis:
+            user:  # 第二层key和第一层有一个缩进!
+                account: root  # 值的key  key:[空格]值
+                password: root
+     文件后缀名:  xx.yaml / xx.[yml]
+     解析和读取yaml文件:
+         yaml为了方便写! 最终读取到python -> dict / create_deep_agent
+         步骤1: 下载相关的yaml解析包 pip install yaml
+         步骤2: 进行加载 agent / prompts.py
+            import yaml
+            from pathlib import Path
+
+
+            # 加载YAML格式的提示词配置文件
+            def load_prompt(file_path):
+                """
+                读取并加载YAML格式的提示词配置文件
+                Args:
+                    file_path (str/Path): YAML配置文件的路径
+                Returns:
+                    dict: 解析后的YAML配置字典，包含主智能体和子智能体的提示词配置
+                """
+                # 以UTF-8编码打开文件，避免中文乱码
+                with open(file_path, 'r', encoding="utf-8") as f:
+                    """
+                    这是 safe_load 区别于 load 的核心（也是为什么必须用它）：
+                    yaml.load()：不安全，会解析 YAML 中的「自定义对象 / 执行代码」，如果加载的 YAML 文件被恶意篡改（比如插入了执行系统命令的代码），会导致服务器被攻击、数据泄露；
+                    yaml.safe_load()：仅解析 YAML 标准数据类型（字符串、数字、字典、列表、布尔值等），完全禁止解析 / 执行任何自定义对象、函数、代码，从根源避免安全风险。
+                    """
+                    # 使用safe_load保证加载安全，加载成字典类型
+                    return yaml.safe_load(f)
+
+
+            # 获取当前脚本文件的父级目录的上一级（项目根目录）
+            # Path(__file__)：当前脚本文件的绝对路径
+            # parents[1]：向上追溯两级目录，定位到项目根目录
+            # Path(__file__) 当前文件的Path prompts.py
+            #   .parents -> [agent,deep_search_0415] -> 所有的父目录
+            #   .parent . parent  = index + 1
+            root_path = Path(__file__).parents[1] # 项目根目录
+
+            # 拼接提示词配置文件的完整路径（根目录/prompt/prompts.yml）
+            prompt_file_path = root_path / "prompt" / "prompts.yaml"
+
+            # 加载YAML配置文件内容
+            prompt_config_content = load_prompt(prompt_file_path)
+            # 打印完整配置内容，用于调试验证加载是否成功
+            print(f"prompt_config_content: {prompt_config_content}")
+
+            # 从总配置中提取主智能体的配置（对应prompts.yml中的main_agent节点）
+            main_agent_config = prompt_config_content["main_agent"]
+            # 从总配置中提取子智能体的配置（对应prompts.yml中的sub_agents节点）
+            sub_agents_config = prompt_config_content["sub_agents"]
+
+            # 打印拆分后的配置，验证核心配置节点是否正确提取
+            print(f"main_agent_config: {main_agent_config} , \n sub_agents_config: {sub_agents_config}")
+  总结:
+     1. 创建项目 python 3.13 +
+     2. 导入依赖
+     3. 搭建项目结构 agent / api / prompt / tools / utils
+     4. 配置文件导入 .env -> 检查数据库的配置
+     5. api / utils包下
+     6. 准备了模型的加载 agent / llm.py -> init
+     7. 准备了yaml配置文件 / 配置文件加载
+  --------------------------------------------------------
+5. 联网搜索子智能体(network_search_agent)
+    功能: 进行联网扩展信息检索的智能体! 核心使用tavily进行联网搜索!!
+    工具: tool -> 根据问题进行联网检索
+       位置: tools / tavily_tool.py
+       定义工具
+       在工具中推送工具被调用的信息 / monitor推送
+       monitor 三个函数,分别推送不同的信息:  report_tool 推送工具 ||  report_assistant 推送调用subagent ||  report_task_result 推送结果
+       monitor.report_tool(tool_name="联网搜索工具",args={"检索问题":query,"最大查询数量":max_results})
+    其他信息:  dict
+       agent/subagents/network_search_agent.py
+       network_search_agent = {} -> tools /  prompt
+       name -> 助手的名字,简洁清晰,也要适当体现功能!   -> 教案!!
+       description -> 功能描述,告诉大哥我们具体的使用场景! 不用具体到有哪些工具...
+       system_prompt -> 角色 功能点(工具) 边界(流程/次数限制..)
+       tools ||| permissions....
+
+6. 数据库检索子智能体
+    功能: text(自然语言)2(to)sql(sql语句) -> 掌柜问数
+         text ->  2 (模型) -> sql
+    工具:
+       前置工作: 1. 导入数据脚本 (教案中的脚本全部执行一遍即可) 2. 检查下 .env的配置信息(你的数据库信息)
+       工具1(支撑): 检索当前库中有哪些表  [要求表名必相等于存储数据的类型!!!]
+       工具2(支撑): 检索表中拥有的字段/数据结构/表关系 [主外键的列必须一致(业务维度 | 不是语法维度必须) , 非主外键必须不能一样 表的前缀_name]
+       工具3(目标): 传入sql并且并且执行获取结果
+    其他信息: dict
+       database_query_agent = {
+            "name":sub_agents_config['db']['name'],
+            "description":sub_agents_config['db']['description'],
+            "system_prompt":sub_agents_config['db']['system_prompt'],
+            "tools":[show_table_data,list_table_names,execute_sql_data]
+       }
+
+7. ragflow文档检索子智能体
+
+   什么是rag?  检索 增强 生成 -> 每次向模型提问,问题+参考答案,让回答更精准,避免模型出现幻觉!!!!  菜包 -> 模仿豆包
+   rag技术和项目用于查询公司内部的文档信息!!!
+              网络搜索
+   深度搜索    数据搜索
+              公司内部文档搜索(rag技术项目) -> 1.自己写 2.用开源的rag项目(ragflow开源项目[字节 88k stars])
+              rag子智能体 -> tool -> ragflow [compiledsubagent / api | sdk]
+   ragflow介绍:
+        开源的rag项目,满足我们对公司内部文档检索!
+        ragflow提供对外访问的sdk/api接口!
+        ragflow三种使用方式(一鱼三吃):  方案1: 可视化  方案2: api - http请求接口 (不咋好用)  方案3: sdk (下载依赖-函数-api)
+   ragflow使用:
+       步骤1: 下载源码,自行部署  [按照教案/竞价实例]
+              16gb的内存 / 8核起步 = 云服务器
+       步骤2: 学会可视化的操作,通过可视化理解ragflow内部的核心概念
+           1. 个人设置 / 配置自己的模型 / http://175.27.250.54/user-setting/model
+           2. 理解核心概念
+              知识库: 知识库就是文件的分类和汇总! 方便进行文件的配置和管理! (权限 ceo / 员工 )
+                     文件的内容,切块,向量关联的知识库!!  [装我们的文件内容]
+              聊天助手: 提供对话,关联知识库,可以查询知识库的内容,提供数据支撑!!!
+
+              文件1
+              文件2     知识库1 (123)
+              文件3
+                                              聊天助手(知识库1,知识库2)   <--- 用户
+              文件4
+              文件5     知识库2 (456)
+              文件6
+
+           自己有个项目 -> 页面 -> 有问题 -> api / sdk -> ragflow -> 助手 --> 知识库-> 获取回答
+
+       步骤3: 学习使用api/sdk进行ragflow代码操作
+       https://ragflow.io/docs/python_api_reference -> 所有可视化的动作 -> 对应的函数或者接口
+          1. 打开python api使用sdk的方式进行ragflow操作
+          2. pip install ragflow-sdk [下载依赖]
+          3. 开启ragflow项目api-token [ragflow不允许别人随便访问]
+             认证: 1. 账号和密码校验 (适合可视化) 2. api_key (认证标识 / sdk api)
+             个人信息 / api  /  服务器地址 | apikey
+             http://175.27.250.54/user-setting/api
+             -> .env
+                RAGFLOW_API_URL=http://175.27.250.54
+                # 你的 RAGFlow 服务地址
+                RAGFLOW_API_KEY=ragflow-FkYjZiZThlN2I3NjExZjFhYjc0NDZlNj
+          4. 创建一个知识库 (代码)
+             https://ragflow.io/docs/python_api_reference#dataset-management
+             ragflow = RAGFlow(api_key="ragflow-FkYjZiZThlN2I3NjExZjFhYjc0NDZlNj",base_url="http://175.27.250.54")
+             # 2. 创建知识库(知识库名称 / 知识库嵌入式模型)
+             # embedding_model = "模型的名称 @ 模型的供应商"
+             created_data_set = ragflow.create_dataset(name="驴蛋蛋的知识库",embedding_model="text-embedding-v3@Tongyi-Qianwen")
+          5. 向指定的知识库中进行文件上传
+             https://ragflow.io/docs/python_api_reference#file-management-within-dataset
+             c7c8243a7dc811f1b2c946e697c47246
+             current_dataset.upload_documents(document_list)
+
+   功能: 使用ragflow进行公司内部的文档提问
+   工具:
+        工具1: 查询ragflow中有哪些助手(聊天)  助手的名字-描述-关联的知识库s
+        https://ragflow.io/docs/python_api_reference#list-chat-assistants
+        只需要查询所有的助手! 拼接数据结构->大模型即可! 助手名 / 作用
+
+        工具2: 向ragflow提问 (助手/聊天)
+        https://ragflow.io/docs/python_api_reference#list-chat-assistants
+        步骤1: 根据助手的名字查询对应的助手 name: str | None = None,  chat
+        https://ragflow.io/docs/python_api_reference#session-management
+        步骤2: 基于助手创建一个会话
+        步骤3: 在会话上进行提问获取结果
+        步骤4: 关闭会话
+
+   其他信息: dict
+        knowledge_base_agent = {
+            "name":sub_agents_config['ragflow']['name'],
+            "description":sub_agents_config['ragflow']['description'],
+            "system_prompt":sub_agents_config['ragflow']['system_prompt'],
+            "tools":[show_chat_list,create_session_ask]
+        }
+8. 主智能体搭建
+   步骤1: 粘贴三个工具
+       读取上传文件
+       转成md
+       转成pdf
+   步骤2: 搭建主智能体 [自己写]
+        checkpointer = InMemorySaver()
+        main_agent = create_deep_agent(
+            model=model,
+            system_prompt=main_agent_config['system_prompt'],
+            tools=[
+                read_file_content,
+                generate_markdown,
+                convert_md_to_pdf
+            ],
+            subagents=[
+                database_query_agent,
+                knowledge_base_agent,
+                network_search
+            ],
+            checkpointer=checkpointer,
+            # store=,
+            # backend=,
+            # permissions=,
+            # interrupt_on=,
+            # memory=,
+            # context_schema=,
+            # skills=,
+        )
+   步骤3: 完善主智能体的信息
+        准备提示词 -> yaml
+   步骤4: 搭建执行代码 [粘贴+解读]
+        两个辅助方法
+        一个异步执行函数
+
+9. 项目运行和测试
+
+10. 项目如何和不同的客户端进行通信的!
+   api/模块的作用
+      context.py
+      monitor.py
+      server.py  和前端进行交互
+        前端提问接口
+           /api/task
+           {query:问题 , thread_id: 当前会话的id}
+
+           前端 -> 用户提问 -> api/task {query:问题 , thread_id: 当前会话的id} -> server.py 接口
+                                       -> 接收参数 调用异步执行main_agent方法(query,thread_id) -> 返回数据 (已经开始了)
+
+           接口总结: 只是异步触发了任务的执行! 并且把问题和thread_id传递到了函数! 他就给前端返回'结果'去了
+           引出问题: 结果是怎么给前端返回的呢?
+
+        前端长连接接口(webSocket)
+           作用: 解决前端如何获取异步执行的结果!!! 建立长连接,向前端推送数据!!
+           对象: 一个客户端就创建一个对象! 就算一个客户端有10次请求,也是同一个!!
+
+           获取解决的常用开发方案:
+              1. 轮询获取结果: 前端页面写一个定时任务 1/2s向后端发起请求! 获取本次thread_id执行的结果 [空转]
+                  前端 -> 定时任务 -> 发起请求(thread_id)-> server.py        存储 <-- 执行 1 2 3 <- main_agent
+                                             | dict{thread_id: [1,2,3]} |
+                                                                          存储 <-- 执行 1 2 3 <- main_agent
+              2. 长连接推结果[websocket 双向 服务端<->客户端 /sse 单向 服务端->客户端]
+                  一直连接,不用反复断开和连接! 当后端有数据!直接通过通道返回!
+
+                  客户端1 -- 长连接(对象) --> 对象1   main_agent - 1
+                  客户端2 -- 长连接(对象) --> 对象2   main_agent - 2
+                  客户端3 -- 长连接(对象) --> 对象3   main_agent - 3
+                  客户端4 -- 长连接(对象) --> 对象4   main_agent - 4
+   文字描述如何向不同的客户端精准的发送数据:
+
+       每个客户端,向后端请求 /api/task 都会开启一个新的协程, 但是同一个客户端的thread_id
+       每个客户端都回显 /ws/thread_id发起一次请求,创建长连接对象(向前端推送信息) -> 对象存储到一个字典 monitor dict {thread_id,对象}
+           self.active_connections[thread_id] = websocket
+       每次请求都会触发 run_deep_agent调用(thread_id,..), 在开启所有工具调用之前,先把thread_id存储context.py set_thread_context(thread_id)
+           thread_token = set_thread_context(thread_id)
+       本次的deepagent会触发海量的工具 ->这些工具和本次异步方法属于同一个协程 -> tool
+           thread_id = get_thread_context()
+       tool要调用monitor.report_tool向前端推送数据! 需要获取长连接对象,获取长连接对象需要thread_id
+           thread_id = get_thread_context()
+       monitor方法可以直接使用context.py获取当前携程之前存储thread_id! 再通过thread_id获取dict长连接对象
+           websocket = self.active_connections[thread_id]
+       最后发送数据即可!!!
+           websocket.send_json(message)
+
+       asyncio.run_coroutine_threadsafe(
+                                self.websocket_manager.send_to_thread(payload, thread_id),
+                                manager_loop
+                            )
+       websocket只能fastapi的循环事件中执行!!
+       run_coroutine_threadsafe在当前方法已经不在fastapi循环事件中,并且要使用websocket发送数据!
+       将websocket发送的方法转移到fastapi的循环事件中!!!!
+
+
+今日总结:
+
+   1. 搭建项目基本结构(依赖/项目结构/初始化)
+   2. 编写三个subagent (联网搜索/数据库查询 三个方法 /ragflow 两个方法)
+   3. 定义主智能体(主智能体三个工具[cv]/定义带有短期记忆的主智能体,两个辅助一个执行[cv])
+   4. 执行测试 || 画图理解如何向客户端推送数据  server.py  main_agent.py  context.py  monitor.py [协程本地变量/run_coroutine_threadsafe]
+
+
+
+
+

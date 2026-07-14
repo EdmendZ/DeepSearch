@@ -1,0 +1,80 @@
+# Environment variables and secrets
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.crt
+
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.Python
+.venv/
+venv/
+env/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+
+# Generated, temporary, and LLM-experiment output
+output/
+updated/
+hallucination/
+hallucinations/
+幻觉/
+*.log
+*.tmp
+*.temp
+.cache/
+
+# Local data, databases, and uploads
+/data/
+/datasets/
+/uploads/
+*.db
+*.sqlite
+*.sqlite3
+*.jsonl
+*.csv
+*.tsv
+*.parquet
+
+# Large ML model and checkpoint files
+*.bin
+*.ckpt
+*.pt
+*.pth
+*.onnx
+*.safetensors
+*.gguf
+*.h5
+*.hdf5
+
+# Large archives and media assets
+*.zip
+*.tar
+*.tar.gz
+*.tgz
+*.gz
+*.7z
+*.rar
+*.mp3
+*.wav
+*.mp4
+*.mov
+*.avi
+*.mkv
+
+# IDE and OS files
+.idea/
+*.iml
+out/
+gen/
+.vscode/
+.DS_Store
+Thumbs.db
